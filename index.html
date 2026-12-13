@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOLCAT Automata Studio · 正则编译器与 Hopcroft 最简自动机工作台</title>
+  <meta name="description" content="零依赖正则编译器与形式语言可视化工作台：完整实现 Thompson NFA、子集构造 DFA、Hopcroft 分区最小化与乘积自动机等价性最短反例生成。" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f5f6f9;
+      --surface: #ffffff;
+      --surface-subtle: #eceff5;
+      --border: rgba(16, 24, 40, 0.10);
+      --border-strong: rgba(16, 24, 40, 0.22);
+      --text: #111827;
+      --text-sec: #4b5563;
+      --text-muted: #6b7280;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.10);
+      --acc-ink: #15803d;
+      --acc-soft: rgba(21, 128, 61, 0.12);
+      --rej-ink: #b91c1c;
+      --rej-soft: rgba(185, 28, 28, 0.11);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #111318;
+      --surface: #181b22;
+      --surface-subtle: #212631;
+      --border: rgba(235, 241, 252, 0.09);
+      --border-strong: rgba(235, 241, 252, 0.20);
+      --text: #e5e9f0;
+      --text-sec: #9ca7b8;
+      --text-muted: #6c7789;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --acc-ink: #4ade80;
+      --acc-soft: rgba(74, 222, 128, 0.13);
+      --rej-ink: #f87171;
+      --rej-soft: rgba(248, 113, 113, 0.14);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      font-variant-numeric: tabular-nums;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      height: 56px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-inner {
+      max-width: 1480px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 15px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border-strong);
+    }
+    .brand-sub {
+      font-weight: 400;
+      font-size: 13px;
+      color: var(--text-muted);
+      padding-left: 10px;
+      border-left: 1px solid var(--border);
+    }
+    .actions { display: flex; align-items: center; gap: 8px; }
+    .ico {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-sec);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { background: var(--surface-subtle); color: var(--text); }
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+    .mono { font-family: var(--font-mono); }
+
+    .shell {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 300px 1fr 370px;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 1180px) {
+      .shell { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+    .panel + .panel { margin-top: 16px; }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .panel-desc { font-size: 13px; color: var(--text-sec); margin-bottom: 14px; }
+
+    .preset-list { display: flex; flex-direction: column; gap: 8px; }
+    .preset-btn {
+      text-align: left;
+      padding: 11px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .preset-btn:hover { background: var(--surface-subtle); }
+    .preset-title { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+    .preset-code { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+
+    .input-group { margin-bottom: 14px; }
+    .input-lbl { display: block; font-size: 12px; color: var(--text-sec); margin-bottom: 6px; }
+    .text-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .text-input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+
+    .pipeline-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stage-stat {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .stage-lbl { font-size: 12px; color: var(--text-sec); }
+    .stage-num { font-size: 22px; font-weight: 600; font-family: var(--font-mono); margin-top: 2px; }
+
+    .svg-box {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      padding: 8px;
+      margin-bottom: 16px;
+    }
+    svg.dfa-svg {
+      width: 100%;
+      min-width: 680px;
+      height: 330px;
+      display: block;
+    }
+
+    table.delta-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      font-family: var(--font-mono);
+    }
+    .delta-table th, .delta-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    .delta-table th { color: var(--text-sec); font-weight: 500; background: var(--surface-subtle); }
+
+    .verdict {
+      padding: 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      margin-top: 8px;
+    }
+    .verdict-acc { background: var(--acc-soft); border-color: var(--acc-ink); color: var(--acc-ink); }
+    .verdict-rej { background: var(--rej-soft); border-color: var(--rej-ink); color: var(--rej-ink); }
+
+    .egg-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+    }
+    .egg-backdrop[hidden] { display: none; }
+    .egg-dialog {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      max-width: 520px;
+      width: 92%;
+    }
+    .egg-pre { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-bottom: 12px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="7" cy="12" r="3"/><circle cx="17" cy="12" r="4"/><circle cx="17" cy="12" r="2"/><path d="M10 12h3"/>
+          </svg>
+        </span>
+        <span>SOLCAT Automata Studio</span>
+        <span class="brand-sub">正则编译器、Hopcroft 最小化与等价性反例台</span>
+      </a>
+      <div class="actions">
+        <button type="button" class="btn" id="btn-theme" title="切换明暗主题 (快捷键 T)">
+          <span id="theme-text">深色</span>
+          <kbd class="kbd">T</kbd>
+        </button>
+        <a class="btn" href="https://github.com/solcat1007/solcat-automata-studio" target="_blank" rel="noopener">源码仓库</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside>
+      <section class="panel">
+        <div class="panel-title"><span>经典编译原理示例</span></div>
+        <p class="panel-desc">支持字面量、字符组 <span class="mono">[a-z]</span>、分组 <span class="mono">()</span>、交替 <span class="mono">|</span> 及量词 <span class="mono">* + ?</span>。</p>
+        <div class="preset-list" id="compile-presets"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title"><span>正则等价性证明预设</span></div>
+        <div class="preset-list" id="equiv-presets"></div>
+      </section>
+    </aside>
+
+    <section class="panel">
+      <div class="panel-title">
+        <span>三阶段自动机编译流水线</span>
+        <span class="mono" id="compile-err" style="font-size:12px;color:var(--rej-ink)"></span>
+      </div>
+
+      <div class="input-group">
+        <label class="input-lbl" for="regex-input">主正则表达式 R</label>
+        <input class="text-input" id="regex-input" type="text" value="(a|b)*abb" spellcheck="false" />
+      </div>
+
+      <div class="pipeline-row">
+        <div class="stage-stat">
+          <div class="stage-lbl">01 · Thompson ε-NFA</div>
+          <div class="stage-num" id="cnt-nfa">0</div>
+        </div>
+        <div class="stage-stat">
+          <div class="stage-lbl">02 · 子集构造 DFA</div>
+          <div class="stage-num" id="cnt-dfa">0</div>
+        </div>
+        <div class="stage-stat">
+          <div class="stage-lbl">03 · Hopcroft 最简 DFA</div>
+          <div class="stage-num" id="cnt-min" style="color:var(--accent)">0</div>
+        </div>
+      </div>
+
+      <div class="svg-box">
+        <svg class="dfa-svg" id="dfa-svg" viewBox="0 0 740 310" aria-label="Hopcroft 最简 DFA 状态转移图"></svg>
+      </div>
+
+      <div class="panel-title"><span>最简 DFA 状态转移矩阵 δ(q, σ)</span></div>
+      <div style="overflow-x:auto">
+        <table class="delta-table" id="delta-table"></table>
+      </div>
+    </section>
+
+    <aside>
+      <section class="panel">
+        <div class="panel-title">
+          <span>输入串实时走步匹配</span>
+          <span class="mono" style="font-size:11px;color:var(--text-muted)">q₀ -> ... -> qₙ</span>
+        </div>
+        <div class="input-group">
+          <label class="input-lbl" for="test-str">待测字符串 w（留空代表 ε 空串）</label>
+          <input class="text-input" id="test-str" type="text" value="abababb" spellcheck="false" />
+        </div>
+        <div id="match-verdict" class="verdict"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          <span>乘积自动机等价性判定器</span>
+          <span class="mono" style="font-size:11px;color:var(--text-muted)">L(A) == L(B)</span>
+        </div>
+        <p class="panel-desc">在完备乘积自动机 M_A × M_B 上执行 BFS 对称差搜索：相等则给出无限集等价证明；不等则生成最短反例串。</p>
+        <div class="input-group">
+          <label class="input-lbl" for="eq-a">正则表达式 A</label>
+          <input class="text-input" id="eq-a" type="text" value="a(b|c)*" spellcheck="false" />
+        </div>
+        <div class="input-group">
+          <label class="input-lbl" for="eq-b">正则表达式 B</label>
+          <input class="text-input" id="eq-b" type="text" value="ab*|ac*" spellcheck="false" />
+        </div>
+        <div id="equiv-verdict" class="verdict"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div class="egg-backdrop" id="egg-modal" hidden>
+    <div class="egg-dialog" role="dialog" aria-modal="true">
+      <pre class="egg-pre">   ____   ___  _     ____    _  _____
+  / ___| / _ \| |   / ___|  / \|_   _|
+  \___ \| | | | |  | |     / _ \ | |
+   ___) | |_| | |__| |___ / ___ \| |
+  |____/ \___/|_____\____/_/   \_\_|   :: AUTOMATA STUDIO ::</pre>
+      <p style="font-size:13px;color:var(--text-sec);margin-bottom:16px">
+        SOLCAT EASTER EGG PROTOCOL · Myhill-Nerode 定理保证了每一种正则语言在同构意义下都有且仅有一个最简确定性灵魂。
+      </p>
+      <button type="button" class="btn" id="egg-close">关闭 <kbd class="kbd">Esc</kbd></button>
+    </div>
+  </div>
+
+  <script>
+    // Complete Zero-Dependency Regex Parser + Thompson NFA + Subset DFA + Hopcroft Minimizer + Product Equivalence
+    function parseRegex(pattern) {
+      let pos = 0;
+      const peek = () => (pos < pattern.length ? pattern[pos] : null);
+      const consume = () => pattern[pos++];
+
+      function parseAlt() {
+        let left = parseConcat();
+        while (peek() === "|") {
+          consume();
+          left = { kind: "alt", left, right: parseConcat() };
+        }
+        return left;
+      }
+      function parseConcat() {
+        const items = [];
+        while (peek() !== null && peek() !== "|" && peek() !== ")") {
+          items.push(parseQuant());
+        }
+        if (!items.length) return { kind: "eps" };
+        return items.reduce((a, b) => ({ kind: "concat", left: a, right: b }));
+      }
+      function parseQuant() {
+        let node = parseAtom();
+        while (peek() === "*" || peek() === "+" || peek() === "?") {
+          const q = consume();
+          node = { kind: q === "*" ? "star" : (q === "+" ? "plus" : "opt"), left: node };
+        }
+        return node;
+      }
+      function parseAtom() {
+        const ch = peek();
+        if (ch === null) return { kind: "eps" };
+        if (ch === "(") {
+          consume();
+          const inner = parseAlt();
+          if (peek() !== ")") throw new Error("缺少闭合右括号 ')'");
+          consume();
+          return inner;
+        }
+        if (ch === "[") {
+          consume();
+          const chars = [];
+          while (peek() !== null && peek() !== "]") {
+            const c1 = consume();
+            if (peek() === "-" && pos + 1 < pattern.length && pattern[pos + 1] !== "]") {
+              consume();
+              const c2 = consume();
+              if (c1.charCodeAt(0) > c2.charCodeAt(0)) throw new Error("字符组区间逆序");
+              for (let k = c1.charCodeAt(0); k <= c2.charCodeAt(0); k++) chars.push(String.fromCharCode(k));
+            } else chars.push(c1);
+          }
+          if (peek() !== "]") throw new Error("字符组缺少闭合 ']'");
+          consume();
+          const uniq = Array.from(new Set(chars));
+          if (!uniq.length) throw new Error("空字符组 []");
+          return uniq.map(v => ({ kind: "sym", value: v })).reduce((a, b) => ({ kind: "alt", left: a, right: b }));
+        }
+        if (ch === "\\") {
+          consume();
+          if (peek() === null) throw new Error("末尾孤立反斜杠");
+          return { kind: "sym", value: consume() };
+        }
+        if (ch === "*" || ch === "+" || ch === "?") throw new Error(`量词 '${ch}' 缺少作用对象`);
+        return { kind: "sym", value: consume() };
+      }
+
+      if (!pattern) return { kind: "eps" };
+      const ast = parseAlt();
+      if (pos < pattern.length) throw new Error(`位置 ${pos} 存在多余字符 '${pattern[pos]}'`);
+      return ast;
+    }
+
+    function buildThompson(ast) {
+      let n = 0;
+      const trans = {};
+      const alphabet = new Set();
+      const newState = () => { const id = n++; trans[id] = {}; return id; };
+      const addEdge = (u, sym, v) => {
+        const k = sym === null ? "" : sym;
+        if (sym !== null) alphabet.add(sym);
+        if (!trans[u][k]) trans[u][k] = new Set();
+        trans[u][k].add(v);
+      };
+
+      function build(node) {
+        if (node.kind === "eps") { const s = newState(), t = newState(); addEdge(s, null, t); return [s, t]; }
+        if (node.kind === "sym") { const s = newState(), t = newState(); addEdge(s, node.value, t); return [s, t]; }
+        if (node.kind === "concat") {
+          const [s1, t1] = build(node.left), [s2, t2] = build(node.right);
+          addEdge(t1, null, s2);
+          return [s1, t2];
+        }
+        if (node.kind === "alt") {
+          const s = newState(), t = newState();
+          const [s1, t1] = build(node.left), [s2, t2] = build(node.right);
+          addEdge(s, null, s1); addEdge(s, null, s2); addEdge(t1, null, t); addEdge(t2, null, t);
+          return [s, t];
+        }
+        const s = newState(), t = newState();
+        const [s1, t1] = build(node.left);
+        addEdge(s, null, s1);
+        if (node.kind === "star" || node.kind === "opt") addEdge(s, null, t);
+        if (node.kind === "star" || node.kind === "plus") addEdge(t1, null, s1);
+        addEdge(t1, null, t);
+        return [s, t];
+      }
+
+      const [start, accept] = build(ast);
+      function epsClosure(seeds) {
+        const set = new Set(seeds);
+        const st = Array.from(seeds);
+        while (st.length) {
+          const u = st.pop();
+          const nxts = trans[u][""];
+          if (nxts) nxts.forEach(v => { if (!set.has(v)) { set.add(v); st.push(v); } });
+        }
+        return Array.from(set).sort((a, b) => a - b);
+      }
+      return { numStates: n, start, accept, trans, alphabet: Array.from(alphabet).sort(), epsClosure };
+    }
+
+    function subsetDFA(nfa, extraAlpha = []) {
+      const alpha = Array.from(new Set(nfa.alphabet.concat(extraAlpha))).sort();
+      const q0 = nfa.epsClosure([nfa.start]);
+      const keyOf = arr => arr.join(",");
+      const map = { [keyOf(q0)]: 0 };
+      const q = [q0];
+      const dTrans = { 0: {} };
+      const accepts = new Set(q0.includes(nfa.accept) ? [0] : []);
+      let count = 1;
+
+      while (q.length) {
+        const cur = q.shift();
+        const uid = map[keyOf(cur)];
+        alpha.forEach(sym => {
+          const mv = new Set();
+          cur.forEach(s => {
+            const nxts = nfa.trans[s][sym];
+            if (nxts) nxts.forEach(v => mv.add(v));
+          });
+          if (!mv.size) return;
+          const cl = nfa.epsClosure(mv);
+          const ck = keyOf(cl);
+          if (!(ck in map)) {
+            map[ck] = count;
+            dTrans[count] = {};
+            if (cl.includes(nfa.accept)) accepts.add(count);
+            count++;
+            q.push(cl);
+          }
+          dTrans[uid][sym] = map[ck];
+        });
+      }
+      return { numStates: count, alphabet: alpha, start: 0, accepts, trans: dTrans };
+    }
+
+    function hopcroftMinimize(dfa) {
+      const alpha = dfa.alphabet;
+      const reach = new Set();
+      const rq = [dfa.start];
+      while (rq.length) {
+        const u = rq.shift();
+        if (reach.has(u)) continue;
+        reach.add(u);
+        Object.values(dfa.trans[u] || {}).forEach(v => { if (!reach.has(v)) rq.push(v); });
+      }
+      const sink = -1;
+      const all = new Set(reach);
+      let needSink = false;
+      reach.forEach(u => alpha.forEach(sym => { if (dfa.trans[u][sym] === undefined) needSink = true; }));
+      if (needSink) all.add(sink);
+      const step = (u, sym) => (u === sink ? sink : (dfa.trans[u][sym] ?? sink));
+
+      const fin = Array.from(reach).filter(s => dfa.accepts.has(s));
+      const nonFin = Array.from(all).filter(s => !dfa.accepts.has(s));
+      let parts = [fin, nonFin].filter(p => p.length > 0);
+      const wl = parts.map(p => p.slice());
+      const eqArr = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+      while (wl.length) {
+        const A = wl.shift().sort((x, y) => x - y);
+        const setA = new Set(A);
+        alpha.forEach(sym => {
+          const X = new Set(Array.from(all).filter(u => setA.has(step(u, sym))));
+          if (!X.size) return;
+          const nextParts = [];
+          parts.forEach(Y => {
+            const inter = Y.filter(u => X.has(u)).sort((a, b) => a - b);
+            const diff = Y.filter(u => !X.has(u)).sort((a, b) => a - b);
+            if (inter.length && diff.length) {
+              nextParts.push(inter, diff);
+              const ys = Y.slice().sort((a, b) => a - b);
+              const idx = wl.findIndex(w => eqArr(w.slice().sort((a, b) => a - b), ys));
+              if (idx !== -1) { wl.splice(idx, 1, inter, diff); }
+              else { wl.push(inter.length <= diff.length ? inter : diff); }
+            } else {
+              nextParts.push(Y);
+            }
+          });
+          parts = nextParts;
+        });
+      }
+
+      const s2b = {};
+      parts.forEach((blk, bi) => blk.forEach(s => { s2b[s] = bi; }));
+      const startB = s2b[dfa.start];
+      const accB = new Set(fin.map(s => s2b[s]));
+
+      const rev = {};
+      parts.forEach((_, i) => { rev[i] = new Set(); });
+      parts.forEach((blk, bi) => {
+        const rep = blk[0];
+        alpha.forEach(sym => { rev[s2b[step(rep, sym)]].add(bi); });
+      });
+      const live = new Set();
+      const lq = Array.from(accB);
+      while (lq.length) {
+        const b = lq.shift();
+        if (live.has(b)) continue;
+        live.add(b);
+        rev[b].forEach(pb => { if (!live.has(pb)) lq.push(pb); });
+      }
+      live.add(startB);
+
+      const remap = { [startB]: 0 };
+      const bq = [startB];
+      const mTrans = { 0: {} };
+      let mCnt = 1;
+      while (bq.length) {
+        const b = bq.shift();
+        const uNew = remap[b];
+        const rep = parts[b][0];
+        alpha.forEach(sym => {
+          const db = s2b[step(rep, sym)];
+          if (!live.has(db)) return;
+          if (!(db in remap)) {
+            remap[db] = mCnt;
+            mTrans[mCnt] = {};
+            mCnt++;
+            bq.push(db);
+          }
+          mTrans[uNew][sym] = remap[db];
+        });
+      }
+      const mAcc = new Set();
+      accB.forEach(b => { if (b in remap) mAcc.add(remap[b]); });
+      return { numStates: mCnt, alphabet: alpha, start: 0, accepts: mAcc, trans: mTrans };
+    }
+
+    function runDFA(dfa, str) {
+      let cur = dfa.start;
+      const trace = [cur];
+      for (const ch of str) {
+        const nxt = dfa.trans[cur]?.[ch];
+        if (nxt === undefined) return { ok: false, trace, failedChar: ch };
+        cur = nxt;
+        trace.push(cur);
+      }
+      return { ok: dfa.accepts.has(cur), trace, failedChar: null };
+    }
+
+    function checkEquiv(patA, patB) {
+      const nfaA = buildThompson(parseRegex(patA));
+      const nfaB = buildThompson(parseRegex(patB));
+      const sigma = Array.from(new Set(nfaA.alphabet.concat(nfaB.alphabet))).sort();
+      const dfaA = hopcroftMinimize(subsetDFA(nfaA, sigma));
+      const dfaB = hopcroftMinimize(subsetDFA(nfaB, sigma));
+      const sink = -1;
+      const q = [[0, 0, ""]];
+      const vis = new Set(["0,0"]);
+      while (q.length) {
+        const [qa, qb, w] = q.shift();
+        const aa = qa !== sink && dfaA.accepts.has(qa);
+        const ab = qb !== sink && dfaB.accepts.has(qb);
+        if (aa !== ab) return { eq: false, witness: w, aa, ab, sa: dfaA.numStates, sb: dfaB.numStates };
+        sigma.forEach(sym => {
+          const na = qa === sink ? sink : (dfaA.trans[qa]?.[sym] ?? sink);
+          const nb = qb === sink ? sink : (dfaB.trans[qb]?.[sym] ?? sink);
+          const k = `${na},${nb}`;
+          if (!vis.has(k)) { vis.add(k); q.push([na, nb, w + sym]); }
+        });
+      }
+      return { eq: true, witness: null, sa: dfaA.numStates, sb: dfaB.numStates };
+    }
+
+    const COMPILE_PRESETS = [
+      { title: "龙书经典后缀匹配 (最简 4 状态)", regex: "(a|b)*abb", sample: "abababb" },
+      { title: "二进制含偶数个 1 的串", regex: "0*(10*10*)*", sample: "101101" },
+      { title: "标识符词法规则简化版", regex: "[a-c]([a-c]|[0-1])*", sample: "ab10c" },
+      { title: "可选协议头与多分支路径", regex: "(http|https)?://(api|cdn)", sample: "https://api" }
+    ];
+
+    const EQUIV_PRESETS = [
+      { title: "Kleene 代数恒等式: (a|b)* ≡ (a*b*)*", a: "(a|b)*", b: "(a*b*)*" },
+      { title: "移位结合恒等式: a(ba)* ≡ (ab)*a", a: "a(ba)*", b: "(ab)*a" },
+      { title: "常见分配律误区: a(b|c)* vs ab*|ac*", a: "a(b|c)*", b: "ab*|ac*" },
+      { title: "空串边界遗漏: (01)+ vs 01(01)*0?", a: "(01)+", b: "01(01)*0?" }
+    ];
+
+    let activeMinDFA = null;
+
+    function updateCompiler() {
+      const pat = document.getElementById("regex-input").value;
+      const errEl = document.getElementById("compile-err");
+      try {
+        const ast = parseRegex(pat);
+        const nfa = buildThompson(ast);
+        const dfa = subsetDFA(nfa);
+        const minDfa = hopcroftMinimize(dfa);
+        activeMinDFA = minDfa;
+        errEl.textContent = "";
+        document.getElementById("cnt-nfa").textContent = `${nfa.numStates} 状态`;
+        document.getElementById("cnt-dfa").textContent = `${dfa.numStates} 状态`;
+        document.getElementById("cnt-min").textContent = `${minDfa.numStates} 状态`;
+        updateStringTest();
+        renderTable(minDfa);
+      } catch (e) {
+        errEl.textContent = e.message;
+      }
+    }
+
+    function updateStringTest() {
+      if (!activeMinDFA) return;
+      const w = document.getElementById("test-str").value;
+      const res = runDFA(activeMinDFA, w);
+      const vEl = document.getElementById("match-verdict");
+      const traceStr = res.trace.map(q => `q${q}`).join(" -> ");
+      if (res.ok) {
+        vEl.className = "verdict verdict-acc";
+        vEl.innerHTML = `<strong>ACCEPT (接受)</strong><br/>状态轨迹: <span class="mono">${traceStr}</span>`;
+      } else {
+        vEl.className = "verdict verdict-rej";
+        const reason = res.failedChar ? `在字符 '${res.failedChar}' 处坠入死阱` : `停留在非接受态 q${res.trace[res.trace.length - 1]}`;
+        vEl.innerHTML = `<strong>REJECT (拒绝)</strong> · ${reason}<br/>状态轨迹: <span class="mono">${traceStr}</span>`;
+      }
+      renderDFASVG(activeMinDFA, new Set(res.trace));
+    }
+
+    function renderDFASVG(dfa, visitedStates) {
+      const svg = document.getElementById("dfa-svg");
+      const N = dfa.numStates;
+      const pos = {};
+      if (N <= 6) {
+        for (let i = 0; i < N; i++) {
+          pos[i] = { x: 95 + i * Math.min(120, 560 / Math.max(1, N - 1)), y: 155 + (i % 2 === 1 && N > 4 ? -36 : 0) };
+        }
+      } else {
+        const cx = 370, cy = 155, rx = 270, ry = 105;
+        for (let i = 0; i < N; i++) {
+          const ang = Math.PI + (2 * Math.PI * i) / N;
+          pos[i] = { x: cx + rx * Math.cos(ang), y: cy + ry * Math.sin(ang) };
+        }
+      }
+
+      const grouped = {};
+      for (let u = 0; u < N; u++) {
+        Object.entries(dfa.trans[u]).forEach(([sym, v]) => {
+          const k = `${u}->${v}`;
+          if (!grouped[k]) grouped[k] = { u, v, syms: [] };
+          grouped[k].syms.push(sym);
+        });
+      }
+
+      let html = `<defs>
+        <marker id="dfa-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--text-muted)" />
+        </marker>
+      </defs>`;
+
+      // Start pointer
+      html += `<line x1="${pos[0].x - 52}" y1="${pos[0].y}" x2="${pos[0].x - 26}" y2="${pos[0].y}" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#dfa-arr)" />`;
+
+      Object.values(grouped).forEach(({ u, v, syms }) => {
+        const label = syms.join(",");
+        const p1 = pos[u], p2 = pos[v];
+        if (u === v) {
+          const x = p1.x, y = p1.y - 22;
+          html += `<path d="M ${x - 10} ${y} C ${x - 24} ${y - 42}, ${x + 24} ${y - 42}, ${x + 10} ${y}" fill="none" stroke="var(--text-muted)" stroke-width="1.35" marker-end="url(#dfa-arr)" />`;
+          html += `<text x="${x}" y="${y - 36}" text-anchor="middle" fill="var(--text-sec)" font-size="11.5" font-family="var(--font-mono)">${label}</text>`;
+        } else {
+          const back = grouped[`${v}->${u}`] !== undefined;
+          const dx = p2.x - p1.x, dy = p2.y - p1.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const nx = -dy / dist, ny = dx / dist;
+          const curve = back ? 28 : (Math.abs(u - v) > 1 ? -34 : 0);
+          const mx = (p1.x + p2.x) / 2 + nx * curve;
+          const my = (p1.y + p2.y) / 2 + ny * curve;
+          const sx = p1.x + (dx / dist) * 23, sy = p1.y + (dy / dist) * 23;
+          const tx = p2.x - (dx / dist) * 25, ty = p2.y - (dy / dist) * 25;
+          html += `<path d="M ${sx} ${sy} Q ${mx} ${my} ${tx} ${ty}" fill="none" stroke="var(--text-muted)" stroke-width="1.35" marker-end="url(#dfa-arr)" />`;
+          html += `<text x="${mx}" y="${my - 5}" text-anchor="middle" fill="var(--text-sec)" font-size="11.5" font-family="var(--font-mono)">${label}</text>`;
+        }
+      });
+
+      for (let i = 0; i < N; i++) {
+        const isAcc = dfa.accepts.has(i);
+        const isVis = visitedStates.has(i);
+        const stroke = isAcc ? "var(--acc-ink)" : (isVis ? "var(--accent)" : "var(--border-strong)");
+        html += `
+          <g>
+            <circle cx="${pos[i].x}" cy="${pos[i].y}" r="22" fill="var(--surface)" stroke="${stroke}" stroke-width="${isVis ? 2 : 1.3}" />
+            ${isAcc ? `<circle cx="${pos[i].x}" cy="${pos[i].y}" r="17.5" fill="none" stroke="var(--acc-ink)" stroke-width="1.3" />` : ""}
+            <text x="${pos[i].x}" y="${pos[i].y + 4}" text-anchor="middle" fill="var(--text)" font-size="12.5" font-family="var(--font-mono)" font-weight="600">q${i}</text>
+          </g>
+        `;
+      }
+      svg.innerHTML = html;
+    }
+
+    function renderTable(dfa) {
+      const tbl = document.getElementById("delta-table");
+      const head = `<tr><th>状态</th><th>属性</th>${dfa.alphabet.map(s => `<th>'${s}'</th>`).join("")}</tr>`;
+      const rows = [];
+      for (let i = 0; i < dfa.numStates; i++) {
+        const role = (i === 0 ? "初态 " : "") + (dfa.accepts.has(i) ? "接受态" : "普通");
+        const cells = dfa.alphabet.map(s => {
+          const t = dfa.trans[i][s];
+          return `<td>${t !== undefined ? `q${t}` : "—"}</td>`;
+        }).join("");
+        rows.push(`<tr><td>q${i}</td><td>${role.trim()}</td>${cells}</tr>`);
+      }
+      tbl.innerHTML = `<thead>${head}</thead><tbody>${rows.join("")}</tbody>`;
+    }
+
+    function updateEquiv() {
+      const a = document.getElementById("eq-a").value;
+      const b = document.getElementById("eq-b").value;
+      const el = document.getElementById("equiv-verdict");
+      try {
+        const res = checkEquiv(a, b);
+        if (res.eq) {
+          el.className = "verdict verdict-acc";
+          el.innerHTML = `<strong>形式化证明等价：L(A) === L(B)</strong><br/>最简状态数 A=${res.sa}, B=${res.sb}；乘积自动机对称差为空集`;
+        } else {
+          const wDisp = res.witness === "" ? "ε (空字符串)" : `'${res.witness}'`;
+          el.className = "verdict verdict-rej";
+          el.innerHTML = `<strong>语言不等价：L(A) !== L(B)</strong><br/>最短区分反例: <span class="mono">${wDisp}</span><br/>A: ${res.aa ? "接受" : "拒绝"} · B: ${res.ab ? "接受" : "拒绝"}`;
+        }
+      } catch (e) {
+        el.className = "verdict verdict-rej";
+        el.textContent = `语法错误: ${e.message}`;
+      }
+    }
+
+    document.getElementById("compile-presets").innerHTML = COMPILE_PRESETS.map((p, i) => `
+      <button type="button" class="preset-btn" data-cp="${i}">
+        <div class="preset-title">${p.title}</div>
+        <div class="preset-code">${p.regex}</div>
+      </button>
+    `).join("");
+    document.querySelectorAll("[data-cp]").forEach(btn => {
+      btn.onclick = () => {
+        const p = COMPILE_PRESETS[Number(btn.dataset.cp)];
+        document.getElementById("regex-input").value = p.regex;
+        document.getElementById("test-str").value = p.sample;
+        updateCompiler();
+      };
+    });
+
+    document.getElementById("equiv-presets").innerHTML = EQUIV_PRESETS.map((p, i) => `
+      <button type="button" class="preset-btn" data-ep="${i}">
+        <div class="preset-title">${p.title}</div>
+        <div class="preset-code">${p.a} vs ${p.b}</div>
+      </button>
+    `).join("");
+    document.querySelectorAll("[data-ep]").forEach(btn => {
+      btn.onclick = () => {
+        const p = EQUIV_PRESETS[Number(btn.dataset.ep)];
+        document.getElementById("eq-a").value = p.a;
+        document.getElementById("eq-b").value = p.b;
+        updateEquiv();
+      };
+    });
+
+    document.getElementById("regex-input").addEventListener("input", updateCompiler);
+    document.getElementById("test-str").addEventListener("input", updateStringTest);
+    document.getElementById("eq-a").addEventListener("input", updateEquiv);
+    document.getElementById("eq-b").addEventListener("input", updateEquiv);
+
+    function setTheme(dark) {
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      document.getElementById("theme-text").textContent = dark ? "浅色" : "深色";
+      localStorage.setItem("solcat-automata-theme", dark ? "dark" : "light");
+    }
+    const saved = localStorage.getItem("solcat-automata-theme");
+    setTheme(saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.getElementById("btn-theme").onclick = () => {
+      setTheme(document.documentElement.getAttribute("data-theme") !== "dark");
+    };
+
+    let keyBuf = "";
+    const konami = ["ArrowUp","ArrowUp","ArrowDown","ArrowDown","ArrowLeft","ArrowRight","ArrowLeft","ArrowRight","b","a"];
+    let kIdx = 0;
+    const eggModal = document.getElementById("egg-modal");
+    document.getElementById("egg-close").onclick = () => { eggModal.hidden = true; };
+    window.addEventListener("keydown", e => {
+      if (e.target.tagName === "INPUT") {
+        if (e.key === "Escape") e.target.blur();
+        return;
+      }
+      if (e.key === "Escape") { eggModal.hidden = true; return; }
+      if (e.key.toLowerCase() === "t") setTheme(document.documentElement.getAttribute("data-theme") !== "dark");
+      keyBuf = (keyBuf + e.key.toLowerCase()).slice(-6);
+      if (keyBuf === "solcat") { eggModal.hidden = false; keyBuf = ""; }
+      if (e.key === konami[kIdx] || e.key.toLowerCase() === konami[kIdx]) {
+        kIdx++;
+        if (kIdx === konami.length) { eggModal.hidden = false; kIdx = 0; }
+      } else { kIdx = 0; }
+    });
+
+    updateCompiler();
+    updateEquiv();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

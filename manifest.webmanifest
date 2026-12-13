@@ -1,0 +1,9 @@
+{
+  "name": "SOLCAT Automata Studio 正则编译器",
+  "short_name": "AutomataStudio",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5f6f9",
+  "theme_color": "#1d4ed8",
+  "icons": []
+}

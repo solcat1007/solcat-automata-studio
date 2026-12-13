@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solcat-automata-studio"
+version = "1.0.0"
+description = "Zero-dependency Regex compiler, Thompson NFA, Powerset DFA, Hopcroft DFA minimizer, and product-automaton equivalence checker"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "SOLCAT", email = "solcat1007@users.noreply.github.com"}]
+py-modules = ["automata_engine"]
+
+[project.scripts]
+solcat-automata = "automata_engine:main"
